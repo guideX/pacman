@@ -191,6 +191,21 @@ cmake --build build --target pacman-game-tests
 .\build\pacman-game-tests.exe
 ```
 
+For an instrumented Native ELF, enable diagnostics. The optional overlay is
+development-only and requires diagnostics; it shows guest-clock FPS, the
+latest fixed-step update, scene draw and previous present durations, the
+directional input-event count from the preceding roughly one-second window,
+and the pending turn at the top of the game frame. Production builds keep both
+options off.
+
+```powershell
+cmake -S . -B build-performance-overlay -G Ninja `
+  -DPACMAN_ENABLE_DIAGNOSTICS=ON -DPACMAN_ENABLE_PERFORMANCE_OVERLAY=ON `
+  -DGUIDEXOS_SERVER_ROOT=D:/dev/guideXOSServer `
+  -DGUIDEXOS_PACKAGE_ROOT=D:/Apps
+cmake --build build-performance-overlay --target pacman-native
+```
+
 Build the isolated hosted fruit proof (never the production package):
 
 ```powershell
@@ -398,4 +413,4 @@ gameplay simulation is stopped. The complete source-backed inventory is in
 
 ## Current limitations and next milestone
 
-The interactive Native ELF now supports Pac-Man movement under the arrow keys, deterministic Red, Pink, Cyan, and Orange movement, fixed-step simulation, buffered turns, wall blocking, tunnel wrapping, mutable normal/power pills, bounded centralized scoring, source-supported fruit, explicit extra-life thresholds, level progress, per-ghost frightened timers and conditions, blue/flashing frightened rendering, ghost eating and score progression, eyes return/reset, center-based collision, a one-life-per-overlap death state, actor reset, Game Over, and Enter/Space session restart. Collision-versus-pill ordering is input, pill look-ahead/completion, Pac-Man movement/animation, Red, Pink, Cyan, Orange, each timer decrement, ghost collision, fruit collision, fruit timer, then state/render dirty work; level completion retains its existing final-pill early return. Focus loss clears held directions and stops movement; new input is required after focus returns. The historical source investigation found no shared Chase/Scatter or equivalent coordinated ghost-mode schedule; the evidence and exact source boundary are recorded in [HISTORICAL_GHOST_AI_INVESTIGATION.md](HISTORICAL_GHOST_AI_INVESTIGATION.md). The source-backed power-pill evidence is recorded in [HISTORICAL_POWER_PILL_INVESTIGATION.md](HISTORICAL_POWER_PILL_INVESTIGATION.md), and fruit/life evidence is recorded in [HISTORICAL_FRUIT_AND_EXTRA_LIFE_INVESTIGATION.md](HISTORICAL_FRUIT_AND_EXTRA_LIFE_INVESTIGATION.md). Native App Model sound integration and the current start-cue selection are recorded in [PSM1_AUDIO_REPORT.md](PSM1_AUDIO_REPORT.md); runtime submission and HDA capture are recorded in [PSM2_AUDIO_RUNTIME_REPORT.md](PSM2_AUDIO_RUNTIME_REPORT.md). Two-player behavior and unrelated cabinet systems remain out of scope. The hosted amd64 experimental executor and the validated QEMU bare-metal Native ELF path remain supported runtimes. The next recommended milestone is final session/HUD polish.
+The interactive Native ELF now supports Pac-Man movement under the arrow keys, deterministic Red, Pink, Cyan, and Orange movement, fixed-step simulation, buffered turns, wall blocking, tunnel wrapping, mutable normal/power pills, bounded centralized scoring, source-supported fruit, explicit extra-life thresholds, level progress, per-ghost frightened timers and conditions, blue/flashing frightened rendering, ghost eating and score progression, eyes return/reset, center-based collision, a one-life-per-overlap death state, actor reset, Game Over, and Enter/Space session restart. Collision-versus-pill ordering is input, pill look-ahead/completion, Pac-Man movement/animation, Red, Pink, Cyan, Orange, each timer decrement, ghost collision, fruit collision, fruit timer, then state/render dirty work; level completion retains its existing final-pill early return. Focus loss clears held directions and stops movement; new input is required after focus returns. The main loop now drains a bounded batch of queued host events before the next simulation pass, with rapid-tap and batch-preservation coverage in the gameplay suite. PST4 evidence, performance limits, the blocked QEMU rerun, and the pending physical test are in [PST4_RESPONSIVENESS_REPORT.md](PST4_RESPONSIVENESS_REPORT.md) and [PST4_PHYSICAL_TEST.md](PST4_PHYSICAL_TEST.md). The historical source investigation found no shared Chase/Scatter or equivalent coordinated ghost-mode schedule; the evidence and exact source boundary are recorded in [HISTORICAL_GHOST_AI_INVESTIGATION.md](HISTORICAL_GHOST_AI_INVESTIGATION.md). The source-backed power-pill evidence is recorded in [HISTORICAL_POWER_PILL_INVESTIGATION.md](HISTORICAL_POWER_PILL_INVESTIGATION.md), and fruit/life evidence is recorded in [HISTORICAL_FRUIT_AND_EXTRA_LIFE_INVESTIGATION.md](HISTORICAL_FRUIT_AND_EXTRA_LIFE_INVESTIGATION.md). Native App Model sound integration and the current start-cue selection are recorded in [PSM1_AUDIO_REPORT.md](PSM1_AUDIO_REPORT.md); runtime submission and HDA capture are recorded in [PSM2_AUDIO_RUNTIME_REPORT.md](PSM2_AUDIO_RUNTIME_REPORT.md). Two-player behavior and unrelated cabinet systems remain out of scope. The hosted amd64 experimental executor and previously qualified QEMU Native ELF path remain supported runtimes; current QEMU requalification depends on fixing the separate Server VFS launch path. The next milestone is physical control and frame-pacing qualification, with any Server changes handled in its own repository.

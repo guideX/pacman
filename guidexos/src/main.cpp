@@ -3,12 +3,17 @@
 #include "bitmap_loader.h"
 #include "game.h"
 #include "game_types.h"
+#include "pacman_event_batch.h"
 #include "pacman_audio_runtime.h"
 #include "pacman_timing.h"
 #include "renderer.h"
 
 #ifndef PACMAN_ENABLE_DIAGNOSTICS
 #define PACMAN_ENABLE_DIAGNOSTICS 0
+#endif
+
+#ifndef PACMAN_ENABLE_PERFORMANCE_OVERLAY
+#define PACMAN_ENABLE_PERFORMANCE_OVERLAY 0
 #endif
 
 #ifndef PACMAN_HOSTED_DANGER_TEST
@@ -101,6 +106,13 @@ static uint64_t g_updateBuckets[129] = {};
 static uint64_t g_directionCallSamples = 0;
 static uint64_t g_directionCallTotalMs = 0;
 static uint64_t g_directionCallBuckets[129] = {};
+static uint64_t g_pollEventSamples = 0;
+static uint64_t g_pollEventTotalMs = 0;
+static uint64_t g_pollEventMaxMs = 0;
+static uint64_t g_pollEventBuckets[129] = {};
+static uint64_t g_eventBatchSamples = 0;
+static uint64_t g_eventBatchTotal = 0;
+static uint64_t g_eventBatchMaximum = 0;
 static uint64_t g_turnToPresentCount = 0;
 static uint64_t g_turnToPresentTotalMs = 0;
 static uint64_t g_turnToPresentMaxMs = 0;
@@ -108,6 +120,16 @@ static uint64_t g_turnToPresentStartMs = 0;
 static bool g_turnToPresentPending = false;
 static uint64_t g_lastHealthSampleMs = 0;
 static uint64_t g_lastHealthFrameSequence = 0;
+#if PACMAN_ENABLE_PERFORMANCE_OVERLAY
+static uint64_t g_overlayWindowStartMs = 0;
+static uint64_t g_overlayWindowStartFrame = 0;
+static uint64_t g_overlayDirectionEvents = 0;
+static uint32_t g_overlayFramesPerSecond = 0;
+static uint32_t g_overlayInputEvents = 0;
+static uint32_t g_overlayUpdateMs = 0;
+static uint32_t g_overlayDrawMs = 0;
+static uint32_t g_overlayPresentMs = 0;
+#endif
 
 static void pacbm_marker(gx_app_context* ctx, const char* marker) {
     if (!ctx || !ctx->host || !ctx->host->log || !marker) return;
@@ -132,7 +154,14 @@ static uint64_t pacbm_get_ticks_ms(gx_app_context* ctx) {
 static gx_result pacbm_poll_event(gx_app_context* ctx, gx_event* event, int timeoutMs) {
     const bool trace = g_pacbmPollMarkers < 5u;
     if (trace) pacbm_marker(ctx, "PACBM 14 POLL_EVENT_BEGIN");
+    const uint64_t startMs = gx_get_ticks_ms(ctx);
     const gx_result result = ctx->host->poll_event(ctx, event, timeoutMs);
+    const uint64_t durationMs = gx_get_ticks_ms(ctx) - startMs;
+    const uint32_t bucket = durationMs >= 128u ? 128u : static_cast<uint32_t>(durationMs);
+    ++g_pollEventSamples;
+    g_pollEventTotalMs += durationMs;
+    if (durationMs > g_pollEventMaxMs) g_pollEventMaxMs = durationMs;
+    ++g_pollEventBuckets[bucket];
     if (trace) {
         pacbm_marker(ctx, "PACBM 15 POLL_EVENT_END");
         ++g_pacbmPollMarkers;
@@ -287,7 +316,7 @@ static uint64_t diagnostic_duration_percentile_ms(const uint64_t* buckets,
 
 static void log_stage_timing_sample(gx_app_context* ctx) {
     if (!ctx || !ctx->host || !ctx->host->log) return;
-    char message[512];
+    char message[768];
     uint32_t index = 0;
     append_timing_text(message, &index, sizeof(message), "PacMan stage timing compose_avg_ms=");
     append_timing_number(message, &index, sizeof(message),
@@ -325,6 +354,21 @@ static void log_stage_timing_sample(gx_app_context* ctx) {
     append_timing_text(message, &index, sizeof(message), " direction_call_p99_ms=");
     append_timing_number(message, &index, sizeof(message), diagnostic_duration_percentile_ms(
         g_directionCallBuckets, 128u, g_directionCallSamples, 99u));
+    append_timing_text(message, &index, sizeof(message), " poll_event_avg_ms=");
+    append_timing_number(message, &index, sizeof(message),
+        g_pollEventSamples == 0u ? 0u : g_pollEventTotalMs / g_pollEventSamples);
+    append_timing_text(message, &index, sizeof(message), " poll_event_p95_ms=");
+    append_timing_number(message, &index, sizeof(message), diagnostic_duration_percentile_ms(
+        g_pollEventBuckets, 128u, g_pollEventSamples, 95u));
+    append_timing_text(message, &index, sizeof(message), " poll_event_max_ms=");
+    append_timing_number(message, &index, sizeof(message), g_pollEventMaxMs);
+    append_timing_text(message, &index, sizeof(message), " event_batches=");
+    append_timing_number(message, &index, sizeof(message), g_eventBatchSamples);
+    append_timing_text(message, &index, sizeof(message), " events_per_batch_avg=");
+    append_timing_number(message, &index, sizeof(message), g_eventBatchSamples == 0u ? 0u :
+        g_eventBatchTotal / g_eventBatchSamples);
+    append_timing_text(message, &index, sizeof(message), " events_per_batch_max=");
+    append_timing_number(message, &index, sizeof(message), g_eventBatchMaximum);
     append_timing_text(message, &index, sizeof(message), " turn_to_present_count=");
     append_timing_number(message, &index, sizeof(message), g_turnToPresentCount);
     append_timing_text(message, &index, sizeof(message), " turn_to_present_avg_ms=");
@@ -449,6 +493,13 @@ static void log_timing_sample(gx_app_context* ctx, const GameState& game,
     g_directionCallSamples = 0;
     g_directionCallTotalMs = 0;
     for (uint32_t bucket = 0; bucket < 129u; ++bucket) g_directionCallBuckets[bucket] = 0;
+    g_pollEventSamples = 0;
+    g_pollEventTotalMs = 0;
+    g_pollEventMaxMs = 0;
+    for (uint32_t bucket = 0; bucket < 129u; ++bucket) g_pollEventBuckets[bucket] = 0;
+    g_eventBatchSamples = 0;
+    g_eventBatchTotal = 0;
+    g_eventBatchMaximum = 0;
     g_turnToPresentCount = 0;
     g_turnToPresentTotalMs = 0;
     g_turnToPresentMaxMs = 0;
@@ -640,8 +691,34 @@ static bool render_and_present(gx_app_context* ctx, gx_handle window, const PacI
     const uint64_t composeFinishMs = gx_get_ticks_ms(ctx);
     record_diagnostic_duration(composeFinishMs - composeStartMs, g_composeSamples,
                                g_composeTotalMs, g_composeBuckets, 128u);
+#if PACMAN_ENABLE_PERFORMANCE_OVERLAY
+    g_overlayDrawMs = static_cast<uint32_t>(composeFinishMs - composeStartMs);
+#endif
 #endif
     if (!composed) return false;
+#if PACMAN_ENABLE_PERFORMANCE_OVERLAY
+    if (g_overlayWindowStartMs == 0u) {
+        g_overlayWindowStartMs = frameStartMs;
+        g_overlayWindowStartFrame = frameSequence;
+    } else if (frameStartMs - g_overlayWindowStartMs >= 1000u) {
+        const uint64_t elapsedMs = frameStartMs - g_overlayWindowStartMs;
+        const uint64_t frameCount = frameSequence - g_overlayWindowStartFrame;
+        g_overlayFramesPerSecond = elapsedMs == 0u ? 0u :
+            static_cast<uint32_t>(frameCount * 1000u / elapsedMs);
+        g_overlayInputEvents = static_cast<uint32_t>(g_overlayDirectionEvents);
+        g_overlayDirectionEvents = 0u;
+        g_overlayWindowStartMs = frameStartMs;
+        g_overlayWindowStartFrame = frameSequence;
+    }
+    PacManPerformanceOverlay overlay{};
+    overlay.framesPerSecond = g_overlayFramesPerSecond;
+    overlay.updateMs = g_overlayUpdateMs;
+    overlay.drawMs = g_overlayDrawMs;
+    overlay.presentMs = g_overlayPresentMs;
+    overlay.inputEvents = g_overlayInputEvents;
+    overlay.requestedDirection = game.pacman.requestedDirection;
+    render_performance_overlay(g_framePixels, &overlay);
+#endif
 #if PACMAN_ENABLE_DIAGNOSTICS
     if (frameSequence == 1u) pacbm_marker(ctx, "PACBM 08 FIRST_FRAME_COMPOSED");
     if (frameSequence == 1u) pacbm_marker(ctx, "PACBM 09 FIRST_FRAME_CALL_BEGIN");
@@ -652,6 +729,9 @@ static bool render_and_present(gx_app_context* ctx, gx_handle window, const PacI
     const uint64_t presentFinishMs = gx_get_ticks_ms(ctx);
     record_diagnostic_duration(presentFinishMs - presentStartMs, g_presentSamples,
                                g_presentTotalMs, g_presentBuckets, 128u);
+#if PACMAN_ENABLE_PERFORMANCE_OVERLAY
+    g_overlayPresentMs = static_cast<uint32_t>(presentFinishMs - presentStartMs);
+#endif
     if (result == GX_OK && g_turnToPresentPending) {
         const uint64_t turnToPresentMs = presentFinishMs - g_turnToPresentStartMs;
         ++g_turnToPresentCount;
@@ -1739,79 +1819,105 @@ extern "C" gx_result GX_CALL gx_main(gx_app_context* ctx) {
         gx_event event;
         clear_event(&event);
         gx_result eventResult = pacbm_poll_event(ctx, &event, 10);
-        if (eventResult == GX_OK && event.window == window) {
-            if (gx_event_is_paint(&event)) {
-                if (game.visualDirty) {
-                    if (!render_and_present(ctx, window, sprites, game)) running = false;
-                    game.visualDirty = false;
-                    lastPresentedTicks = pacbm_get_ticks_ms(ctx);
-                }
-            } else if (gx_event_is_close(&event)) {
-                ctx->host->log(ctx, "PacMan close event received");
-                running = false;
-            } else if (gx_event_is_escape_down(&event)) {
-                ctx->host->log(ctx, "PacMan Escape pressed");
-                running = false;
-            } else if (event.type == GX_EVENT_WINDOW_BLUR) {
-                game_focus_lost(&game);
-                ctx->host->log(ctx, "PacMan focus lost; directional state cleared");
+        bool skipSimulationForRestart = false;
+        uint32_t eventBatchSize = 0u;
+        if (eventResult == GX_OK) {
+            eventBatchSize = pacman_drain_event_batch(ctx, &event, &eventResult,
+                kPacManMaxEventsPerBatch,
+                [](gx_app_context* pollContext, gx_event* nextEvent, int timeoutMs) {
+                    return pacbm_poll_event(pollContext, nextEvent, timeoutMs);
+                }, [&](const gx_event& queuedEvent) {
+                    if (queuedEvent.window != window) return true;
+                    if (gx_event_is_paint(&queuedEvent)) {
+                        if (game.visualDirty) {
+                            if (!render_and_present(ctx, window, sprites, game)) running = false;
+                            game.visualDirty = false;
+                            lastPresentedTicks = pacbm_get_ticks_ms(ctx);
+                        }
+                    } else if (gx_event_is_close(&queuedEvent)) {
+                        ctx->host->log(ctx, "PacMan close event received");
+                        running = false;
+                    } else if (gx_event_is_escape_down(&queuedEvent)) {
+                        ctx->host->log(ctx, "PacMan Escape pressed");
+                        running = false;
+                    } else if (queuedEvent.type == GX_EVENT_WINDOW_BLUR) {
+                        game_focus_lost(&game);
+                        ctx->host->log(ctx, "PacMan focus lost; directional state cleared");
 #if PACMAN_BAREMETAL_LEVEL_VALIDATION
-                ctx->host->log(ctx, "BMLVL FOCUS_LOST input_cleared");
+                        ctx->host->log(ctx, "BMLVL FOCUS_LOST input_cleared");
 #endif
-            } else if (event.type == GX_EVENT_WINDOW_FOCUS) {
-                game_focus_gained(&game);
-                ctx->host->log(ctx, "PacMan focus gained; waiting for new direction");
+                    } else if (queuedEvent.type == GX_EVENT_WINDOW_FOCUS) {
+                        game_focus_gained(&game);
+                        ctx->host->log(ctx, "PacMan focus gained; waiting for new direction");
 #if PACMAN_BAREMETAL_LEVEL_VALIDATION
-                ctx->host->log(ctx, "BMLVL FOCUS_GAINED");
+                        ctx->host->log(ctx, "BMLVL FOCUS_GAINED");
 #endif
-            } else if (event.type == GX_EVENT_KEY) {
-                if (event.param2 == GX_KEY_ACTION_DOWN && game.playState == PlayState::GameOver &&
-                    (event.param1 == kPacManRestartKeyEnter || event.param1 == kPacManRestartKeySpace)) {
-                    if (game_restart_session(&game)) {
-                        pacman_audio_reset_for_new_session(&audioState);
-                        pacman_audio_start_session(&audioState, pacman_audio_submit, ctx);
+                    } else if (queuedEvent.type == GX_EVENT_KEY) {
+                        if (queuedEvent.param2 == GX_KEY_ACTION_DOWN &&
+                            game.playState == PlayState::GameOver &&
+                            (queuedEvent.param1 == kPacManRestartKeyEnter ||
+                             queuedEvent.param1 == kPacManRestartKeySpace)) {
+                            if (game_restart_session(&game)) {
+                                pacman_audio_reset_for_new_session(&audioState);
+                                pacman_audio_start_session(&audioState, pacman_audio_submit, ctx);
 #if PACMAN_ENABLE_DIAGNOSTICS
-                        ctx->host->log(ctx, "PacMan session restarted");
+                                ctx->host->log(ctx, "PacMan session restarted");
 #endif
+                            }
+                            skipSimulationForRestart = true;
+                            return false;
+                        }
+                        const Direction direction = game_direction_for_key(queuedEvent.param1);
+                        if (direction != Direction::None) {
+                            if (queuedEvent.param2 == GX_KEY_ACTION_DOWN) {
+#if PACMAN_ENABLE_DIAGNOSTICS
+                                g_pendingTurnTickMs = pacbm_get_ticks_ms(ctx);
+                                g_pendingTurnRequest = true;
+                                log_diagnostic_key_event(ctx, direction, true, g_pendingTurnTickMs);
+#if PACMAN_ENABLE_PERFORMANCE_OVERLAY
+                                ++g_overlayDirectionEvents;
+#endif
+                                const uint64_t directionCallStartMs = gx_get_ticks_ms(ctx);
+#endif
+                                game_press_direction(&game, direction);
+#if PACMAN_ENABLE_DIAGNOSTICS
+                                record_diagnostic_duration(gx_get_ticks_ms(ctx) - directionCallStartMs,
+                                    g_directionCallSamples, g_directionCallTotalMs,
+                                    g_directionCallBuckets, 128u);
+#endif
+                                log_direction_request(ctx, direction);
+                            } else if (queuedEvent.param2 == GX_KEY_ACTION_UP) {
+#if PACMAN_ENABLE_DIAGNOSTICS
+                                log_diagnostic_key_event(ctx, direction, false, pacbm_get_ticks_ms(ctx));
+#if PACMAN_ENABLE_PERFORMANCE_OVERLAY
+                                ++g_overlayDirectionEvents;
+#endif
+                                const uint64_t directionCallStartMs = gx_get_ticks_ms(ctx);
+#endif
+                                game_release_direction(&game, direction);
+#if PACMAN_ENABLE_DIAGNOSTICS
+                                record_diagnostic_duration(gx_get_ticks_ms(ctx) - directionCallStartMs,
+                                    g_directionCallSamples, g_directionCallTotalMs,
+                                    g_directionCallBuckets, 128u);
+#endif
+                            }
+                        }
                     }
-                    continue;
-                }
-                const Direction direction = game_direction_for_key(event.param1);
-                if (direction != Direction::None) {
-                    if (event.param2 == GX_KEY_ACTION_DOWN) {
+                    return running;
+                });
 #if PACMAN_ENABLE_DIAGNOSTICS
-                        g_pendingTurnTickMs = pacbm_get_ticks_ms(ctx);
-                        g_pendingTurnRequest = true;
-                        log_diagnostic_key_event(ctx, direction, true, g_pendingTurnTickMs);
-                        const uint64_t directionCallStartMs = gx_get_ticks_ms(ctx);
+            ++g_eventBatchSamples;
+            g_eventBatchTotal += eventBatchSize;
+            if (eventBatchSize > g_eventBatchMaximum) g_eventBatchMaximum = eventBatchSize;
 #endif
-                        game_press_direction(&game, direction);
-#if PACMAN_ENABLE_DIAGNOSTICS
-                        record_diagnostic_duration(gx_get_ticks_ms(ctx) - directionCallStartMs,
-                            g_directionCallSamples, g_directionCallTotalMs,
-                            g_directionCallBuckets, 128u);
-#endif
-                        log_direction_request(ctx, direction);
-                    } else if (event.param2 == GX_KEY_ACTION_UP) {
-#if PACMAN_ENABLE_DIAGNOSTICS
-                        log_diagnostic_key_event(ctx, direction, false, pacbm_get_ticks_ms(ctx));
-                        const uint64_t directionCallStartMs = gx_get_ticks_ms(ctx);
-#endif
-                        game_release_direction(&game, direction);
-#if PACMAN_ENABLE_DIAGNOSTICS
-                        record_diagnostic_duration(gx_get_ticks_ms(ctx) - directionCallStartMs,
-                            g_directionCallSamples, g_directionCallTotalMs,
-                            g_directionCallBuckets, 128u);
-#endif
-                    }
-                }
-            }
-        } else if (eventResult != GX_OK && eventResult != GX_ERROR_TIMEOUT) {
+        }
+        if (eventResult != GX_OK && eventResult != GX_ERROR_TIMEOUT) {
             ctx->host->log(ctx, "PacMan poll_event failed");
             running = false;
         }
 
         if (!running) break;
+        if (skipSimulationForRestart) continue;
 
         const uint64_t currentTicks = pacbm_get_ticks_ms(ctx);
         const uint64_t elapsedMs = pacman_fixed_step_clock_sample(&timingClock, currentTicks);
@@ -1953,6 +2059,9 @@ extern "C" gx_result GX_CALL gx_main(gx_app_context* ctx) {
             const uint64_t updateFinishMs = gx_get_ticks_ms(ctx);
             record_diagnostic_duration(updateFinishMs - updateStartMs, g_updateSamples,
                                        g_updateTotalMs, g_updateBuckets, 128u);
+#if PACMAN_ENABLE_PERFORMANCE_OVERLAY
+            g_overlayUpdateMs = static_cast<uint32_t>(updateFinishMs - updateStartMs);
+#endif
             record_diagnostic_progress(game, currentTicks);
 #endif
             pacman_audio_process_game_events(&audioState, &game, pacman_audio_submit, ctx);

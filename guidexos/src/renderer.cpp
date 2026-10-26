@@ -10,6 +10,9 @@
 #ifndef PACMAN_BAREMETAL_FRUIT_VALIDATION
 #define PACMAN_BAREMETAL_FRUIT_VALIDATION 0
 #endif
+#ifndef PACMAN_ENABLE_PERFORMANCE_OVERLAY
+#define PACMAN_ENABLE_PERFORMANCE_OVERLAY 0
+#endif
 
 namespace {
 
@@ -164,6 +167,7 @@ static const char* glyph(char c) {
     case 'R': return "11110 10001 10001 11110 10100 10010 10001";
     case 'S': return "01111 10000 10000 01110 00001 00001 11110";
     case 'T': return "11111 00100 00100 00100 00100 00100 00100";
+    case 'U': return "10001 10001 10001 10001 10001 10001 01110";
     case 'V': return "10001 10001 10001 10001 01010 01010 00100";
     case 'W': return "10001 10001 10001 10101 10101 11011 10001";
     case 'X': return "10001 10001 01010 00100 01010 10001 10001";
@@ -431,6 +435,37 @@ bool render_game_scene(const PacImage* sprites, const GameState* game, const uin
 #endif
     (void)requiredPixels;
     return true;
+}
+
+void render_performance_overlay(uint32_t* framePixels, const PacManPerformanceOverlay* overlay) {
+#if PACMAN_ENABLE_PERFORMANCE_OVERLAY
+    if (!valid_frame(framePixels, static_cast<uint32_t>(kPacManWidth * kPacManFrameHeight)) || !overlay) return;
+    const uint32_t color = 0x0000FFFFu;
+    draw_text(framePixels, 4, 16, "FPS", color, 1);
+    draw_number(framePixels, 24, 16, overlay->framesPerSecond, color, 1);
+    draw_text(framePixels, 50, 16, "UPD", color, 1);
+    draw_number(framePixels, 70, 16, overlay->updateMs, color, 1);
+    draw_text(framePixels, 96, 16, "DRAW", color, 1);
+    draw_number(framePixels, 122, 16, overlay->drawMs, color, 1);
+    draw_text(framePixels, 148, 16, "PRES", color, 1);
+    draw_number(framePixels, 174, 16, overlay->presentMs, color, 1);
+    draw_text(framePixels, 200, 16, "IN", color, 1);
+    draw_number(framePixels, 214, 16, overlay->inputEvents, color, 1);
+
+    draw_text(framePixels, 4, 24, "TURN", color, 1);
+    const char* direction = "NONE";
+    switch (overlay->requestedDirection) {
+    case Direction::Up: direction = "UP"; break;
+    case Direction::Down: direction = "DOWN"; break;
+    case Direction::Left: direction = "LEFT"; break;
+    case Direction::Right: direction = "RIGHT"; break;
+    case Direction::None: break;
+    }
+    draw_text(framePixels, 34, 24, direction, color, 1);
+#else
+    (void)framePixels;
+    (void)overlay;
+#endif
 }
 
 bool render_static_scene(const PacImage* level, const PacImage* sprites, uint32_t* framePixels, uint32_t framePixelCount) {

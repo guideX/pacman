@@ -2,6 +2,7 @@
 #include "level.h"
 #include "level_rules.h"
 #include "renderer.h"
+#include "pacman_event_batch.h"
 
 #include <iostream>
 #include <cstring>
@@ -9,6 +10,24 @@
 namespace {
 
 uint32_t g_expectationCount = 0u;
+
+struct EventBatchFixture {
+    gx_event events[8];
+    uint32_t count;
+    uint32_t next;
+    uint32_t blockingPolls;
+    uint32_t nonblockingPolls;
+};
+
+gx_result GX_CALL event_batch_test_poll(gx_app_context* ctx, gx_event* event, int timeoutMs) {
+    if (!ctx || !ctx->userData || !event) return GX_ERROR_INVALID_ARGUMENT;
+    EventBatchFixture* fixture = static_cast<EventBatchFixture*>(ctx->userData);
+    if (timeoutMs == 0) ++fixture->nonblockingPolls;
+    else ++fixture->blockingPolls;
+    if (fixture->next >= fixture->count) return GX_ERROR_TIMEOUT;
+    *event = fixture->events[fixture->next++];
+    return GX_OK;
+}
 
 bool expect(bool condition, const char* label) {
     ++g_expectationCount;
@@ -1680,6 +1699,114 @@ bool test_final_power_pill_and_renderer() {
     return ok;
 }
 
+bool test_event_batch_drains_short_taps_without_loss() {
+    bool ok = true;
+    EventBatchFixture fixture{};
+    const int keys[] = {GX_KEY_UP, GX_KEY_UP, GX_KEY_RIGHT, GX_KEY_RIGHT, GX_KEY_DOWN};
+    const int actions[] = {GX_KEY_ACTION_DOWN, GX_KEY_ACTION_UP, GX_KEY_ACTION_DOWN,
+                           GX_KEY_ACTION_UP, GX_KEY_ACTION_DOWN};
+    fixture.count = 5u;
+    for (uint32_t index = 0; index < fixture.count; ++index) {
+        fixture.events[index].size = sizeof(gx_event);
+        fixture.events[index].type = GX_EVENT_KEY;
+        fixture.events[index].window = 9u;
+        fixture.events[index].param1 = keys[index];
+        fixture.events[index].param2 = actions[index];
+    }
+
+    gx_host_calls host{};
+    host.poll_event = event_batch_test_poll;
+    gx_app_context ctx{};
+    ctx.host = &host;
+    ctx.userData = &fixture;
+    gx_event event{};
+    gx_result pollResult = host.poll_event(&ctx, &event, 10);
+    uint32_t received = 0u;
+    const uint32_t dispatched = pacman_drain_event_batch(&ctx, &event, &pollResult, 16u,
+        event_batch_test_poll,
+        [&](const gx_event& next) {
+            ok &= expect(next.type == GX_EVENT_KEY && next.window == 9u &&
+                         next.param1 == keys[received] && next.param2 == actions[received],
+                         "event batch preserves queued direction key order and down/up actions");
+            ++received;
+            return true;
+        });
+    ok &= expect(dispatched == 5u && received == 5u && fixture.next == 5u,
+                 "one loop drains a queued short tap and rapid direction burst");
+    ok &= expect(pollResult == GX_ERROR_TIMEOUT && fixture.blockingPolls == 1u &&
+                 fixture.nonblockingPolls == 5u,
+                 "event batch uses one blocking wait then nonblocking queue checks");
+
+    fixture = EventBatchFixture{};
+    fixture.count = 4u;
+    for (uint32_t index = 0; index < fixture.count; ++index) {
+        fixture.events[index].size = sizeof(gx_event);
+        fixture.events[index].type = GX_EVENT_KEY;
+        fixture.events[index].window = 9u;
+        fixture.events[index].param1 = GX_KEY_LEFT;
+        fixture.events[index].param2 = (index & 1u) == 0u ? GX_KEY_ACTION_DOWN : GX_KEY_ACTION_UP;
+    }
+    pollResult = host.poll_event(&ctx, &event, 10);
+    received = 0u;
+    uint32_t partial = pacman_drain_event_batch(&ctx, &event, &pollResult, 2u,
+        event_batch_test_poll,
+        [&](const gx_event&) { ++received; return true; });
+    ok &= expect(partial == 2u && received == 2u && fixture.next == 2u && pollResult == GX_OK,
+                 "event batch stops at its configured bound without consuming a later event");
+    pollResult = host.poll_event(&ctx, &event, 10);
+    const uint32_t remaining = pacman_drain_event_batch(&ctx, &event, &pollResult, 16u,
+        event_batch_test_poll,
+        [&](const gx_event&) { ++received; return true; });
+    ok &= expect(remaining == 2u && received == 4u && fixture.next == 4u &&
+                 pollResult == GX_ERROR_TIMEOUT,
+                 "a bounded batch leaves remaining input queued for the next loop");
+    return ok;
+}
+
+bool test_rapid_direction_changes_and_repeated_turns() {
+    bool ok = true;
+    GameState game{};
+    game_initialize(&game);
+    for (uint32_t index = 0; index < kPacManGhostCount; ++index) {
+        game.ghosts[index].active = false;
+        game.ghosts[index].collisionActive = false;
+    }
+    game.pacman.x = 232;
+    game.pacman.y = 232;
+    game.pacman.offset = 0;
+    game.pacman.speed = 0;
+    game.pacman.direction = Direction::Right;
+    game.pacman.facingDirection = Direction::Right;
+    game.pacman.requestedDirection = Direction::None;
+    ok &= expect(can_move(game, game.pacman.x, game.pacman.y, Direction::Up) &&
+                 can_move(game, game.pacman.x, game.pacman.y, Direction::Left),
+                 "rapid-turn fixture has two legal turn choices");
+
+    game_press_direction(&game, Direction::Up);
+    game_release_direction(&game, Direction::Up);
+    game_press_direction(&game, Direction::Left);
+    game_release_direction(&game, Direction::Left);
+    ok &= expect(game.pacman.requestedDirection == Direction::Left &&
+                 game.pacman.turnRequestPending && !game.held.up && !game.held.left,
+                 "rapid taps keep the newest turn request after both keys are released");
+    game_update(&game);
+    ok &= expect(game.turnAccepted && game.pacman.direction == Direction::Left,
+                 "the latest rapid turn is accepted at the legal junction");
+    ok &= expect(game.pacman.requestedDirection == Direction::None &&
+                 !game.pacman.turnRequestPending,
+                 "released rapid-turn requests clear after their first legal use");
+
+    game_press_direction(&game, Direction::Up);
+    game_update(&game);
+    ok &= expect(game.turnAccepted && game.pacman.direction == Direction::Up &&
+                 game.pacman.requestedDirection == Direction::Up && game.held.up,
+                 "a held direction can make a second consecutive legal turn");
+    game_release_direction(&game, Direction::Up);
+    ok &= expect(game.pacman.requestedDirection == Direction::None && !game.held.up,
+                 "key release clears persistent steering after a repeated turn");
+    return ok;
+}
+
 bool test_buffered_turn_and_tunnel_counts() {
     bool ok = true;
     GameState game{};
@@ -3003,6 +3130,8 @@ int main() {
     ok &= test_frightened_speed_and_collision_order();
     ok &= test_eaten_return_and_lifecycle_reset();
     ok &= test_final_power_pill_and_renderer();
+    ok &= test_event_batch_drains_short_taps_without_loss();
+    ok &= test_rapid_direction_changes_and_repeated_turns();
     ok &= test_buffered_turn_and_tunnel_counts();
     ok &= test_released_direction_buffer_lifecycle();
     ok &= test_completion_reset_and_overflow();
@@ -3020,6 +3149,6 @@ int main() {
     ok &= test_session_hud_and_power_pill_blink();
     ok &= test_ready_input_buffering();
     std::cout << (ok ? "PacMan game logic tests PASS" : "PacMan game logic tests FAIL")
-              << ": groups=36 checks=" << g_expectationCount << "\n";
+              << ": groups=38 checks=" << g_expectationCount << "\n";
     return ok ? 0 : 1;
 }

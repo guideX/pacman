@@ -87,8 +87,11 @@ The runner records host QEMU CPU and memory, free host memory, staged input
 timings, render/present calls per guest-clock second and per host-measured second,
 the guest-clock/host-wall ratio, frame-call cost and start intervals,
 scene-composition and presentation call costs, fixed-step `game_update` cost,
-the cost of Pac-Man's direction-state calls, legal-turn-to-presentation-call
-latency, simulation backlog/drops, and minute-spaced game/ghost observations.
+the cost of Pac-Man's direction-state calls, `poll_event` duration and queued
+events processed per loop batch, legal-turn-to-presentation-call latency,
+simulation backlog/drops, and minute-spaced game/ghost observations. After the
+first timed poll, Pac-Man checks for queued events with nonblocking polls, up to
+16 events per loop pass; the 10 ms fixed-step and movement rules are unchanged.
 The diagnostic durations use the guest's 1 ms clock, so values below that
 resolution appear as zero. A completed presentation ABI call is not a scanout
 measurement. `host-metrics.csv` is sampled on the host clock and keeps the most
@@ -133,6 +136,12 @@ sprite and pill bounds once before their inner loops to avoid per-pixel helper
 calls. Native ELF compiler flags remain at their established mode: broad and
 renderer-only `-O2` builds both faulted before the first frame under the current
 loader/runtime. Diagnostic logging remains compiled out of production.
+
+For a visible development overlay, configure with both
+`PACMAN_ENABLE_DIAGNOSTICS=ON` and `PACMAN_ENABLE_PERFORMANCE_OVERLAY=ON`. It
+shows guest-clock FPS, update and draw durations, the previous present duration,
+the directional input-event count from the preceding roughly one-second window,
+and the pending turn. The overlay is absent from production builds.
 
 ## Outputs
 
@@ -183,6 +192,11 @@ presentation call. That stage accounts for nearly all measured Pac-Man
 present-call duration in QEMU. Fixing it requires a separate guideXOS Server
 change. Physical display timing and keyboard behavior are not represented by
 the QEMU measurements.
+
+PST4 adds bounded input-event draining and diagnostics for event-poll time and
+batch size. Its QEMU requalification, the separate Server VFS launch failure,
+and the current physical-test procedure are recorded in
+`PST4_RESPONSIVENESS_REPORT.md` and `PST4_PHYSICAL_TEST.md`.
 
 The runner never edits phase metadata. If `.phase` is missing, it remains
 missing. It is safe to rerun; each run uses a fresh runtime directory and does

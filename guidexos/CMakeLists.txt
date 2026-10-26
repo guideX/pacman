@@ -34,6 +34,10 @@ set(GUIDEXOS_NATIVE_CXX_FLAGS -ffreestanding -fno-exceptions -fno-rtti -fno-stac
 # logging can starve the desktop while the app is running.  Runtime lifecycle
 # and fault breadcrumbs remain enabled in the server boundary independently.
 option(PACMAN_ENABLE_DIAGNOSTICS "Enable gated Native ELF gameplay diagnostics" OFF)
+option(PACMAN_ENABLE_PERFORMANCE_OVERLAY "Draw the optional gameplay performance overlay (requires diagnostics)" OFF)
+if(PACMAN_ENABLE_PERFORMANCE_OVERLAY AND NOT PACMAN_ENABLE_DIAGNOSTICS)
+    message(FATAL_ERROR "PACMAN_ENABLE_PERFORMANCE_OVERLAY requires PACMAN_ENABLE_DIAGNOSTICS=ON.")
+endif()
 option(PACMAN_HOSTED_DANGER_TEST "Enable test-only automatic Red overlap for hosted danger validation" OFF)
 option(PACMAN_HOSTED_RED_MOVEMENT_TEST "Enable isolated hosted Red movement validation without forced collisions" OFF)
 option(PACMAN_HOSTED_PINK_MOVEMENT_TEST "Enable isolated hosted Pink movement validation without forced collisions" OFF)
@@ -82,6 +86,11 @@ if(PACMAN_ENABLE_DIAGNOSTICS)
     set(PACMAN_DIAGNOSTIC_DEFINITION "-DPACMAN_ENABLE_DIAGNOSTICS=1")
 else()
     set(PACMAN_DIAGNOSTIC_DEFINITION "-DPACMAN_ENABLE_DIAGNOSTICS=0")
+endif()
+if(PACMAN_ENABLE_PERFORMANCE_OVERLAY)
+    set(PACMAN_PERFORMANCE_OVERLAY_DEFINITION "-DPACMAN_ENABLE_PERFORMANCE_OVERLAY=1")
+else()
+    set(PACMAN_PERFORMANCE_OVERLAY_DEFINITION "-DPACMAN_ENABLE_PERFORMANCE_OVERLAY=0")
 endif()
 if(PACMAN_HOSTED_DANGER_TEST)
     set(PACMAN_DANGER_TEST_DEFINITION "-DPACMAN_HOSTED_DANGER_TEST=1")
@@ -178,8 +187,8 @@ set(GUIDEXOS_OBJECTS "${GUIDEXOS_MAIN_OBJECT}" "${GUIDEXOS_GAME_OBJECT}" "${GUID
 
 add_custom_command(OUTPUT "${GUIDEXOS_MAIN_OBJECT}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${GUIDEXOS_BUILD_OBJ_DIR}"
-    COMMAND "${GUIDEXOS_CLANG}" --target=x86_64-unknown-elf ${PACMAN_DIAGNOSTIC_DEFINITION} ${PACMAN_DANGER_TEST_DEFINITION} ${PACMAN_RED_MOVEMENT_TEST_DEFINITION} ${PACMAN_PINK_MOVEMENT_TEST_DEFINITION} ${PACMAN_CYAN_MOVEMENT_TEST_DEFINITION} ${PACMAN_ORANGE_MOVEMENT_TEST_DEFINITION} ${PACMAN_POWER_PILL_TEST_DEFINITION} ${PACMAN_LEVEL_TEST_DEFINITION} ${PACMAN_BAREMETAL_LEVEL_DEFINITION} ${PACMAN_FRUIT_TEST_DEFINITION} ${PACMAN_BAREMETAL_FRUIT_DEFINITION} ${GUIDEXOS_NATIVE_CXX_FLAGS} -c "${GUIDEXOS_APP_ROOT}/src/main.cpp" -I"${GUIDEXOS_SDK_ROOT}/include" -I"${GUIDEXOS_APP_ROOT}/src" -o "${GUIDEXOS_MAIN_OBJECT}"
-    DEPENDS src/main.cpp src/game_types.h src/game_state.h src/game.h src/level_rules.h src/bitmap_loader.h src/pacman_audio.h src/pacman_audio_runtime.h src/pacman_timing.h src/renderer.h
+    COMMAND "${GUIDEXOS_CLANG}" --target=x86_64-unknown-elf ${PACMAN_DIAGNOSTIC_DEFINITION} ${PACMAN_PERFORMANCE_OVERLAY_DEFINITION} ${PACMAN_DANGER_TEST_DEFINITION} ${PACMAN_RED_MOVEMENT_TEST_DEFINITION} ${PACMAN_PINK_MOVEMENT_TEST_DEFINITION} ${PACMAN_CYAN_MOVEMENT_TEST_DEFINITION} ${PACMAN_ORANGE_MOVEMENT_TEST_DEFINITION} ${PACMAN_POWER_PILL_TEST_DEFINITION} ${PACMAN_LEVEL_TEST_DEFINITION} ${PACMAN_BAREMETAL_LEVEL_DEFINITION} ${PACMAN_FRUIT_TEST_DEFINITION} ${PACMAN_BAREMETAL_FRUIT_DEFINITION} ${GUIDEXOS_NATIVE_CXX_FLAGS} -c "${GUIDEXOS_APP_ROOT}/src/main.cpp" -I"${GUIDEXOS_SDK_ROOT}/include" -I"${GUIDEXOS_APP_ROOT}/src" -o "${GUIDEXOS_MAIN_OBJECT}"
+    DEPENDS src/main.cpp src/game_types.h src/game_state.h src/game.h src/level_rules.h src/bitmap_loader.h src/pacman_audio.h src/pacman_audio_runtime.h src/pacman_timing.h src/pacman_event_batch.h src/renderer.h
 )
 add_custom_command(OUTPUT "${GUIDEXOS_GAME_OBJECT}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${GUIDEXOS_BUILD_OBJ_DIR}"
@@ -198,7 +207,7 @@ add_custom_command(OUTPUT "${GUIDEXOS_LEVEL_RULES_OBJECT}"
 )
 add_custom_command(OUTPUT "${GUIDEXOS_RENDERER_OBJECT}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${GUIDEXOS_BUILD_OBJ_DIR}"
-    COMMAND "${GUIDEXOS_CLANG}" --target=x86_64-unknown-elf ${PACMAN_DANGER_TEST_DEFINITION} ${PACMAN_FRUIT_TEST_DEFINITION} ${PACMAN_BAREMETAL_FRUIT_DEFINITION} ${GUIDEXOS_NATIVE_CXX_FLAGS} -c "${GUIDEXOS_APP_ROOT}/src/renderer.cpp" -I"${GUIDEXOS_SDK_ROOT}/include" -I"${GUIDEXOS_APP_ROOT}/src" -o "${GUIDEXOS_RENDERER_OBJECT}"
+    COMMAND "${GUIDEXOS_CLANG}" --target=x86_64-unknown-elf ${PACMAN_PERFORMANCE_OVERLAY_DEFINITION} ${PACMAN_DANGER_TEST_DEFINITION} ${PACMAN_FRUIT_TEST_DEFINITION} ${PACMAN_BAREMETAL_FRUIT_DEFINITION} ${GUIDEXOS_NATIVE_CXX_FLAGS} -c "${GUIDEXOS_APP_ROOT}/src/renderer.cpp" -I"${GUIDEXOS_SDK_ROOT}/include" -I"${GUIDEXOS_APP_ROOT}/src" -o "${GUIDEXOS_RENDERER_OBJECT}"
     DEPENDS src/renderer.cpp src/game.h src/game_types.h src/game_state.h src/renderer.h src/level.h src/level_rules.h
 )
 add_custom_command(OUTPUT "${GUIDEXOS_LOADER_OBJECT}"

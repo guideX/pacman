@@ -216,3 +216,4 @@ pip-log.txt
 
 # PST3 generated bare-metal boot media and packaging verification outputs.
 /guidexos/artifacts/pst3-baremetal/
+/guidexos/artifacts/pst4/
