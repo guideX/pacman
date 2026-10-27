@@ -5,9 +5,19 @@
 No physical guideXOS gameplay run was available for this repair. The task host
 is an HP ProDesk 600 G6 Microtower running Windows 11, not the HP laptop shown
 in the user's video. The prepared image passed FAT32, UEFI El Torito, and GPT
-format checks, but has not been boot-smoked. Treat the VFS launch failure seen
-in the separate QEMU run as unresolved until the image boots and Pac-Man
-launches on the test machine.
+format checks. On 2026-10-27 the exact ISO was attached read-only as a QEMU
+UEFI DVD. Firmware selected the optical boot entry and the bootloader started,
+loaded the kernel image, and began ramdisk loading; serial output stopped at
+the 67,108,864-byte ramdisk-size message, before the kernel main loop, desktop,
+or Pac-Man. This is an incomplete QEMU boot smoke, not a gameplay or physical
+qualification pass. The separate current-ESP QEMU run reaches the desktop but
+still fails at the Server VFS executable-open boundary. Treat launch as
+unresolved until Pac-Man starts through normal discovery.
+
+The exact-ISO smoke evidence is in
+C:\Users\guideX\AppData\Local\PacManHostedSoak\20261027-014200-iso-cdrom-retry\logs\
+(QEMU command line, raw serial, debug, and stderr logs). The ISO was read-only;
+the run did not write a guest disk image or host physical media.
 
 The prepared production image is:
 
@@ -18,9 +28,10 @@ This image packages the Pac-Man ELF with SHA-256
 `556E2AB108ED4F3F0CCAEF0B9CD266F0BEFAF9D47D8B4B45C553D5F9BFFD662C`.
 Its production build has diagnostics and test hooks disabled. The package
 uses the existing guideXOS Server ESP, whose build provenance is inconsistent
-as described in `PST4_RESPONSIVENESS_REPORT.md`. The final-source QEMU run
-booted the desktop but Pac-Man failed before its initial frame because Server
-VFS could not open the ELF; physical launch is therefore an unverified check.
+as described in `PST4_RESPONSIVENESS_REPORT.md` and
+`PST4R1_RECOVERY_REPORT.md`. The final-source QEMU run booted the desktop but
+Pac-Man failed before its initial frame because Server VFS could not open the
+ELF; physical launch is therefore an unverified check.
 
 ## Rebuild to a fresh artifact directory
 
@@ -72,7 +83,11 @@ Get-Content (Join-Path (Split-Path $Image) 'iso-verification.json') -Raw
 The helper uses the historic PST3 filename prefix internally. The artifact
 directory and provenance identify this as the PST4 build. Format verification
 does not establish that this guideXOS Server build will launch Pac-Man; the
-QEMU VFS failure remains an open qualification blocker.
+QEMU VFS failure remains an open qualification blocker. PST4R1 attached the
+exact ISO read-only as a UEFI DVD in QEMU: the firmware selected the disc and
+the bootloader loaded the kernel image, but serial output stopped during
+ramdisk loading before the desktop. The run record and limits are in
+`PST4R1_RECOVERY_REPORT.md`.
 
 ## Non-destructive boot
 

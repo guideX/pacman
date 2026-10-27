@@ -201,13 +201,17 @@ PST4 did not attempt to fix these Server-owned paths.
 
 No guideXOS bare-metal system was booted and no physical media was written.
 The available HP ProDesk was running Windows 11; it is not evidence about the
-HP laptop in the video. The current ISO passed FAT32, UEFI El Torito, and GPT
-format verification, but it was not boot-smoked. Use
+HP laptop in the video. The exact ISO passed FAT32, UEFI El Torito, and GPT
+format verification and was later attached read-only as a QEMU UEFI DVD. That
+smoke reached the bootloader and kernel-image load, then stopped during
+ramdisk loading before the kernel main loop or desktop. It did not launch
+Pac-Man. The PST4R1 report records the run. Use
 [PST4_PHYSICAL_TEST.md](PST4_PHYSICAL_TEST.md) for the reproducible build and
-non-destructive user test. Record that run separately from QEMU and do not
-combine its frame or input measurements with PST3.
+non-destructive physical test. Record any hardware run separately from QEMU
+and do not combine its frame or input measurements with PST3.
 
-Final-source prepared production media (format-verified, not boot-smoked):
+Final-source prepared production media (format-verified; QEMU optical smoke
+incomplete; no physical test):
 
 | Artifact | Size | SHA-256 |
 | --- | ---: | --- |
