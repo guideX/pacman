@@ -8,11 +8,11 @@ The report describes the Native ELF path used by Pac-Man on guideXOS Server. The
 
 | Repository | Starting state | Ending state | Changes |
 | --- | --- | --- | --- |
-| Pac-Man (`D:\dev\pacman`) | `master`, `0e77245912f82571773a200df3209b10a089e370`, clean | Same branch and HEAD; task edits are uncommitted | This report, diagnostic overlay/build option, diagnostic manifest, README instructions, and hosted regression coverage (listed below) |
+| Pac-Man (`D:\dev\pacman`) | `master`, `0e77245912f82571773a200df3209b10a089e370`; pre-existing PIN1 edits and build outputs present | `master`, `73c8ea48e86e211393892cfe9c0d2779ca3eabd5`; PIN1 source/docs committed locally, not pushed | PIN1 source/docs listed below; generated build directories remain untracked |
 | Canonical Server (`D:\dev\guideXOSServer`) | `main`, `080928710398ec02f728e573838d76fc0b0bfe49` | Source and HEAD left unchanged | Read-only inspection. Existing unrelated untracked artifacts were left untouched. |
-| Isolated Server checkout (`D:\dev\guideXOSServer_INPUT_RELIABILITY`) | `INPUT_RELIABILITY`, `b4a192c6c87cdea9ad4549d4ab5a07d7856d1097` | Source and HEAD left unchanged | Used only as a unique package output location; existing untracked output was preserved. |
+| Isolated Server checkout (`D:\dev\guideXOSServer_INPUT_RELIABILITY`) | `INPUT_RELIABILITY`, `b4a192c6c87cdea9ad4549d4ab5a07d7856d1097` | Source and HEAD left unchanged | Used for isolated Pac-Man package staging; pre-existing and generated output was preserved. Its SIR2 kernel was not used. |
 
-No commits were made and nothing was pushed. There are no Pac-Man source edits in the Server checkout. The Pac-Man working tree contains untracked `guidexos/build-pin1-tests/`, `guidexos/build-pin1-production/`, and `guidexos/build-pin1-diagnostic/` build directories. An intermediate diagnostic staging package from before the separate app identity was added is also preserved under the isolated Server checkout's candidate output; use the final `PacManInputDiagnostic` path below.
+PIN1 was committed locally as `73c8ea48e86e211393892cfe9c0d2779ca3eabd5`; PIN1B's report update is committed separately below. Nothing was pushed. There are no Pac-Man source edits in either Server checkout. The Pac-Man working tree retains untracked `guidexos/build-pin1-tests/`, `guidexos/build-pin1-production/`, and `guidexos/build-pin1-diagnostic/` build directories. Superseded/intermediate package and image artifacts are preserved; for physical testing use only the `final-media` paths in the PIN1B section.
 
 Pac-Man files changed:
 
@@ -87,3 +87,48 @@ The production ELF was also built with the overlay and diagnostics disabled, usi
 4. Record the Server source/image identity, attached physical keyboard or dongle, active apps, and whether focus changed during the attempt. Preserve the video and logs with the test result.
 
 Interpretation: if physical presses do not change `EV`, investigate before or at the app event adapter/queue. If `EV` changes but the requested direction does not persist, inspect app event handling. If the request persists while `WHY` reports a blocked turn/wall, inspect turn eligibility and maze collision at that position. If `FRAME` stops, rendering/event-loop progress stalled; if `FRAME` moves while `SIM` stops, investigate simulation scheduling/focus/state. `DROP NA` cannot distinguish native queue overflow; that requires separate Server-side instrumentation or another observable Server diagnostic.
+
+## Phase PIN1B — physical-test image
+
+**Packaging result: complete. Boot and runtime validation: pending. The physical input problem remains unresolved; this image does not establish that it is fixed.**
+
+### Image provenance and baseline limits
+
+The exact Server release image previously booted on the user's `AIDA_LPT` could not be identified from the available release manifests or reports. The only exact `AIDA_LPT` mention found in the canonical Server release/audit records concerns conditional Intel I219 physical transmit qualification; it does not name a Pac-Man image. The baseline below is therefore the best documented comparison point, not an exact reproduction of the laptop's earlier image.
+
+The baseline is the frozen `S22R13R5` Server v0.3 PacMan-only candidate, build ID `0eed0ed2-df00-403a-9646-0dffb22be3bb`, profile `ServerV03PacManOnly`. Its ISO is `D:\dev\guideXOSServer\out\release-profile\0eed0ed2-df00-403a-9646-0dffb22be3bb\artifacts\guideXOS-Server-v0.3.0-amd64-pacman-only-candidate.iso`, 90,245,120 bytes, SHA-256 `b6b7b0faeef779a4ac06abb96ad749d2ce906df2e7751c1b9c329dd0a23fc2af`. Its recorded acceptance is guest/QAC evidence from S22R13R5, not physical AIDA_LPT evidence.
+
+The baseline kernel source commit is `ea786e2da4da01a57b1ab00429c8453edc9446ad`; kernel SHA-256 `1bbb1f4ea5f7937fae6b9f6381da3bc8cffcddd2c185b227116fe46e59384fdd`. Its bootloader SHA-256 is `7a42c1c447d12689a0a1fcc2be70183f976a22984c5b4280d7c8e653633cd24b`, ramdisk SHA-256 `27fc2310f78aa38d47a2813f07cbec829dd81cfa4211f90b28e28cb572feb578`, and symbol audit SHA-256 `9f0e95d3ba257f39334bfc1113fc0bffe23bc75f5ce0a9513b33d878337f4991`. The canonical Server checkout was at `main` HEAD `080928710398ec02f728e573838d76fc0b0bfe49`, 15 commits after the candidate's kernel source. The isolated `INPUT_RELIABILITY` checkout was at `b4a192c6c87cdea9ad4549d4ab5a07d7856d1097`, based on that canonical HEAD; its SIR2 change adds five kernel files (439 insertions, 99 deletions) and has staged kernel SHA-256 `2d910f0ee79d01809edb85f9fff68efdd3323c766114ce6ab3830f2f5a928723`. That SIR2 kernel was deliberately excluded. The final image retains the frozen candidate's kernel and bootloader rather than substituting either later Server source tree.
+
+### Final bootable artifacts
+
+Use only files under `E:\guideXOS_PIN1B_Physical_Test_Final\final-media`. Earlier root-level output files and the first-pass directory remain preserved and are superseded.
+
+| Artifact | Exact path | Size | SHA-256 |
+| --- | --- | ---: | --- |
+| UEFI bootable ISO | `E:\guideXOS_PIN1B_Physical_Test_Final\final-media\guideXOS-Server-v0.3.0-amd64-PIN1B-PacManInputDiagnostic-FINAL.iso` | 134,285,312 bytes | `154a8e2924971d89b9a6c94fafe4e6fefc8f20e4abf84ca26d5a7a17e356ad3e` |
+| GPT USB disk image | `E:\guideXOS_PIN1B_Physical_Test_Final\final-media\guideXOS-Server-v0.3.0-amd64-PIN1B-PacManInputDiagnostic-FINAL-USB.img` | 135,283,200 bytes | `69b78f4b357ba934d93b6be82f368b5026866c8be5ed5d3e39bbc492d757ee75` |
+| Embedded UEFI FAT32 boot image | `E:\guideXOS_PIN1B_Physical_Test_Final\final-media\guideXOS-Server-v0.3.0-amd64-PIN1B-PacManInputDiagnostic-FINAL-UEFI-BOOT.img` | 134,217,728 bytes | `21e6a2607677f6167d146c3398e0524f996f58c7c7778e7f63b3264b8c8fba6f` |
+
+The release packaging used the Server's `release_esp.py` and `release_iso.py` helpers and the repository's existing PST3 GPT wrapper/UEFI physical boot workflow, with isolated ESP/media staging on E:. Canonical Server source and frozen release artifacts were not modified. The final ISO passed independent UEFI El Torito inspection (platform `0xEF`, no-emulation boot entry); its embedded FAT image hash matches the recorded image hash. FAT32 readback verified all 28 files. The GPT image has an EFI System Partition and passed partition/readback checks. The detailed machine-readable record is `E:\guideXOS_PIN1B_Physical_Test_Final\final-media\provenance.json`; the embedded ESP identity record is `PIN1B-image-identity.txt` (SHA-256 `2e10bd0fa353802ffe78a9c9e405a5000ee100efa94db51e974df906a6b35145`).
+
+### Packages, discovery, and differences
+
+The final ESP preserves the frozen baseline boot files and standard Pac-Man resource assets. Within the baseline ESP, only `Apps\PacMan\app.json` and `Apps\PacMan\bin\amd64\pacman.elf` were replaced. The PIN1 production Pac-Man manifest is 919 bytes with SHA-256 `87299e43781d5c7aa37b99d2f3afe91839e0cf230558ce44d9424fe705e34ade`; its 64,888-byte ELF has SHA-256 `fde40a898f15195dc1e3e4800ef558f28fd3c93043c9b18b4f434f3a193246d5`. The frozen baseline Pac-Man manifest and ELF hashes were `3f3592e6c76053e323f16d48073e98c67d7f5702b8e47f0b507d6bfb3d126449` and `eeb544bbb2e2574eeaed7bb7f0bad61ea24f6945231b7757223a225b30b8e1cc` respectively.
+
+The image adds the separate 11-file `Apps\PacManInputDiagnostic` package: ID `com.guidexos.pacman.input-diagnostic`, display name `Nexgen PacMan Input Diagnostic`, version `0.1.0-diagnostic`, minimum Server version `0.1.0`, Native ELF amd64, ABI `guidexos-c-abi-v1`, entry point `gx_main`. Its 932-byte manifest SHA-256 is `d44704b888741599bf8b1a2cac1df5408e33aba9e49b0673ede67c1265a460f1`; its 91,248-byte `pacman-input-diagnostic.elf` SHA-256 is `6a3f6be71268e51e8c03db036b2c04089f5be7cec3b64a8b1c8007fcd7051704`. The manifest declares nine resource assets, all present in the package. Static Server parser/catalog preflight accepted both compatible manifests and found two distinct package IDs within the kernel's eight-package capacity. Runtime app registration and launch have not been observed because the image was not booted.
+
+Build configuration confirms the ordinary Pac-Man package has diagnostics, input overlay, and performance overlay OFF. The diagnostic package has diagnostics ON and input diagnostic overlay ON, with performance overlay OFF. The overlay is therefore included in the diagnostic ELF, not ordinary Pac-Man. During the initial comparison, run only one Pac-Man instance; close/avoid the ordinary Pac-Man instance before starting `Nexgen PacMan Input Diagnostic` from the application menu.
+
+### USB preparation and physical retest
+
+Use the same raw disk-image writing process documented for PST3/PST4. First verify the selected artifact and copied image SHA-256 against the table above; then write the GPT `.img` to a spare USB device after checking the device identity and capacity. Writing the disk image overwrites that USB device. Do not partition or format it manually. Cancel any host OS prompt to format the imaged USB. Boot with the laptop's one-time UEFI boot menu and select the USB entry; do not change persistent boot order. The ISO is the alternate for the established UEFI optical workflow. This is a live test image, not an installer.
+
+After boot, launch **Nexgen PacMan Input Diagnostic** from the app menu. Run only that one Pac-Man instance for the first comparison. Capture the screen and record:
+
+1. Film the overlay while tapping and holding arrows when Pac-Man stalls at the reported junction.
+2. Make sure the recording includes `EV`, last key/action, requested/current direction, `WHY`, `FRAME`, and `SIM`.
+3. Try a reversal, then repeat the sequence after death/respawn.
+4. Record the other running apps and any focus changes, along with the laptop/image identity and keyboard connection.
+
+Packaging verification is complete; physical boot, runtime catalog registration, diagnostic launch, and keyboard behavior remain unverified. No QEMU launch or QAC admission was performed for PIN1B, and .NET Support retains priority. Neither hosted checks nor packaging establish that the physical input problem is fixed.
