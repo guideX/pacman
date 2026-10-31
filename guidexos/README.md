@@ -206,6 +206,26 @@ cmake -S . -B build-performance-overlay -G Ninja `
 cmake --build build-performance-overlay --target pacman-native
 ```
 
+For a separately named physical arrow-input diagnostic package, enable the
+input overlay. It shows received arrow transitions, the last key action,
+requested/current direction, tile and sub-tile position, game state, movement
+reason, frame and simulation heartbeats, and marks queue-drop data unavailable
+because the Native ELF ABI does not expose it. The overlay is disabled by
+default, occupies the status strip above the maze, refreshes the frame and
+simulation heartbeats four times per second while otherwise idle, and
+suppresses app-side per-key and per-turn diagnostic log lines while enabled.
+
+```powershell
+cmake -S . -B build-input-diagnostic -G Ninja `
+  -DPACMAN_ENABLE_DIAGNOSTICS=ON -DPACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY=ON `
+  -DGUIDEXOS_SERVER_ROOT=D:/dev/guideXOSServer `
+  -DGUIDEXOS_PACKAGE_ROOT=D:/Apps
+cmake --build build-input-diagnostic --target pacman-input-diagnostic
+```
+
+This stages a distinct `D:/Apps/PacManInputDiagnostic` app package and ELF;
+it does not replace `D:/Apps/PacMan`.
+
 Build the isolated hosted fruit proof (never the production package):
 
 ```powershell

@@ -3,6 +3,7 @@
 #include "level_rules.h"
 #include "renderer.h"
 #include "pacman_event_batch.h"
+#include "pacman_timing.h"
 
 #include <iostream>
 #include <cstring>
@@ -85,6 +86,17 @@ Direction opposite_direction(Direction direction) {
     return Direction::None;
 }
 
+bool direction_is_held_for_test(const HeldDirections& held, Direction direction) {
+    switch (direction) {
+    case Direction::Left: return held.left;
+    case Direction::Right: return held.right;
+    case Direction::Up: return held.up;
+    case Direction::Down: return held.down;
+    case Direction::None: return false;
+    }
+    return false;
+}
+
 int direction_x_for_test(Direction direction) {
     return direction == Direction::Left ? -1 : direction == Direction::Right ? 1 : 0;
 }
@@ -121,6 +133,33 @@ void disable_non_orange_ghosts(GameState* game) {
     game->ghosts[0].active = false;
     game->ghosts[1].active = false;
     game->ghosts[2].active = false;
+}
+
+void prepare_open_input_arena(GameState* game, Direction currentDirection,
+                              int x = 168, int y = 168, int offset = 0,
+                              int speed = 1) {
+    if (!game) return;
+    game_initialize(game);
+    for (int row = 0; row < kPacManMazeRows; ++row) {
+        for (int column = 0; column < kPacManMazeColumns; ++column) {
+            game->level.cells[row][column] = CellType::Empty;
+        }
+    }
+    game->level.normalPillsRemaining = 0;
+    game->level.powerPillsRemaining = 0;
+    game->level.totalConsumablesRemaining = 0;
+    for (uint32_t index = 0; index < kPacManGhostCount; ++index) {
+        game->ghosts[index].active = false;
+        game->ghosts[index].collisionActive = false;
+    }
+    game->pacman.x = x;
+    game->pacman.y = y;
+    game->pacman.offset = offset;
+    game->pacman.speed = speed;
+    game->pacman.direction = currentDirection;
+    game->pacman.facingDirection = currentDirection;
+    game->pacman.requestedDirection = Direction::None;
+    game->pacman.turnRequestPending = false;
 }
 
 void enable_normal_pink(GameState* game) {
@@ -1702,10 +1741,14 @@ bool test_final_power_pill_and_renderer() {
 bool test_event_batch_drains_short_taps_without_loss() {
     bool ok = true;
     EventBatchFixture fixture{};
-    const int keys[] = {GX_KEY_UP, GX_KEY_UP, GX_KEY_RIGHT, GX_KEY_RIGHT, GX_KEY_DOWN};
+    const int keys[] = {GX_KEY_UP, GX_KEY_UP, GX_KEY_LEFT, GX_KEY_LEFT,
+                        GX_KEY_RIGHT, GX_KEY_RIGHT, GX_KEY_DOWN, GX_KEY_DOWN};
     const int actions[] = {GX_KEY_ACTION_DOWN, GX_KEY_ACTION_UP, GX_KEY_ACTION_DOWN,
-                           GX_KEY_ACTION_UP, GX_KEY_ACTION_DOWN};
-    fixture.count = 5u;
+                           GX_KEY_ACTION_UP, GX_KEY_ACTION_DOWN, GX_KEY_ACTION_UP,
+                           GX_KEY_ACTION_DOWN, GX_KEY_ACTION_UP};
+    fixture.count = 8u;
+    GameState batchGame{};
+    prepare_open_input_arena(&batchGame, Direction::Right, 168, 168, 0, 0);
     for (uint32_t index = 0; index < fixture.count; ++index) {
         fixture.events[index].size = sizeof(gx_event);
         fixture.events[index].type = GX_EVENT_KEY;
@@ -1728,13 +1771,26 @@ bool test_event_batch_drains_short_taps_without_loss() {
             ok &= expect(next.type == GX_EVENT_KEY && next.window == 9u &&
                          next.param1 == keys[received] && next.param2 == actions[received],
                          "event batch preserves queued direction key order and down/up actions");
+            const Direction direction = game_direction_for_key(next.param1);
+            if (direction != Direction::None) {
+                if (next.param2 == GX_KEY_ACTION_DOWN) game_press_direction(&batchGame, direction);
+                else if (next.param2 == GX_KEY_ACTION_UP) game_release_direction(&batchGame, direction);
+            }
             ++received;
             return true;
         });
-    ok &= expect(dispatched == 5u && received == 5u && fixture.next == 5u,
-                 "one loop drains a queued short tap and rapid direction burst");
+    ok &= expect(dispatched == 8u && received == 8u && fixture.next == 8u,
+                 "one loop drains four queued short taps and direction changes");
+    ok &= expect(batchGame.pacman.requestedDirection == Direction::Down &&
+                 batchGame.pacman.turnRequestPending && !batchGame.held.up &&
+                 !batchGame.held.left && !batchGame.held.right && !batchGame.held.down,
+                 "latest released tap remains buffered after all key-up events are drained");
+    game_update(&batchGame);
+    ok &= expect(batchGame.turnAccepted && batchGame.pacman.direction == Direction::Down &&
+                 batchGame.pacman.requestedDirection == Direction::None,
+                 "drained tap reaches the production movement update after its release");
     ok &= expect(pollResult == GX_ERROR_TIMEOUT && fixture.blockingPolls == 1u &&
-                 fixture.nonblockingPolls == 5u,
+                 fixture.nonblockingPolls == 8u,
                  "event batch uses one blocking wait then nonblocking queue checks");
 
     fixture = EventBatchFixture{};
@@ -1878,6 +1934,188 @@ bool test_released_direction_buffer_lifecycle() {
                  "releasing after a held turn clears the sticky request immediately");
     return ok;
 }
+
+bool test_arrow_input_stall_reproduction_matrix() {
+    bool ok = true;
+    const int keys[] = {GX_KEY_UP, GX_KEY_DOWN, GX_KEY_LEFT, GX_KEY_RIGHT};
+    const Direction directions[] = {
+        Direction::Up, Direction::Down, Direction::Left, Direction::Right
+    };
+
+    for (uint32_t index = 0; index < 4u; ++index) {
+        GameState game{};
+        prepare_open_input_arena(&game, opposite_direction(directions[index]));
+        const int startX = game.pacman.x;
+        const int startY = game.pacman.y;
+        ok &= expect(game_direction_for_key(keys[index]) == directions[index],
+                     "each native arrow key maps to its intended game direction");
+        game_press_direction(&game, directions[index]);
+        game_release_direction(&game, directions[index]);
+        ok &= expect(game.pacman.turnRequestPending &&
+                     game.pacman.requestedDirection == directions[index] &&
+                     !direction_is_held_for_test(game.held, directions[index]),
+                     "a short arrow press and release between ticks keeps its turn request");
+        game_update(&game);
+        ok &= expect(game.turnAccepted && game.pacman.direction == directions[index] &&
+                     (game.pacman.x != startX || game.pacman.y != startY),
+                     "the first simulation tick moves in the released arrow direction");
+    }
+
+    GameState game{};
+    prepare_open_input_arena(&game, Direction::Right, 167, 168, 15, 1);
+    game_press_direction(&game, Direction::Up);
+    game_update(&game);
+    ok &= expect(game.pacman.x == 168 && game.pacman.offset == 0 &&
+                 game.pacman.direction == Direction::Right,
+                 "a turn requested just before alignment waits for the junction boundary");
+    game_update(&game);
+    ok &= expect(game.turnAccepted && game.pacman.direction == Direction::Up,
+                 "the buffered pre-junction turn is accepted at exact alignment");
+
+    prepare_open_input_arena(&game, Direction::Right, 168, 168, 0, 1);
+    game_press_direction(&game, Direction::Up);
+    game_update(&game);
+    ok &= expect(game.turnAccepted && game.pacman.direction == Direction::Up,
+                 "a turn requested exactly at an open junction is accepted immediately");
+
+    prepare_open_input_arena(&game, Direction::Right, 169, 168, 1, 1);
+    game_press_direction(&game, Direction::Up);
+    for (uint32_t step = 0; step < 15u; ++step) game_update(&game);
+    ok &= expect(game.pacman.offset == 0 && game.pacman.direction == Direction::Right &&
+                 game.pacman.turnRequestPending,
+                 "a request just after a junction stays buffered through the corridor");
+    game_update(&game);
+    ok &= expect(game.turnAccepted && game.pacman.direction == Direction::Up,
+                 "a post-junction request is accepted at the next legal alignment");
+
+    prepare_open_input_arena(&game, Direction::Right, 168, 168, 0, 0);
+    game.level.cells[9][10] = CellType::Wall;
+    game_press_direction(&game, Direction::Up);
+    game_update(&game);
+    ok &= expect(!game.turnAccepted && game.pacman.direction == Direction::Right &&
+                 game.pacman.requestedDirection == Direction::Up,
+                 "a blocked turn request remains pending while the current lane is open");
+    game_press_direction(&game, Direction::Down);
+    game_update(&game);
+    ok &= expect(game.turnAccepted && game.pacman.direction == Direction::Down,
+                 "a later legal request replaces a blocked buffered direction");
+
+    for (uint32_t index = 0; index < 4u; ++index) {
+        prepare_open_input_arena(&game, directions[index]);
+        const int startX = game.pacman.x;
+        const int startY = game.pacman.y;
+        game_press_direction(&game, directions[index]);
+        for (uint32_t step = 0; step < 25u; ++step) {
+            if (step == 6u || step == 12u || step == 18u) {
+                game_press_direction(&game, directions[index]);
+            }
+            game_update(&game);
+        }
+        game_release_direction(&game, directions[index]);
+        for (uint32_t step = 0; step < 16u; ++step) game_update(&game);
+        ok &= expect(game.pacman.direction == directions[index] &&
+                     game.pacman.requestedDirection == Direction::None &&
+                     !direction_is_held_for_test(game.held, directions[index]) &&
+                     (game.pacman.x != startX || game.pacman.y != startY),
+                     "holding and repeated makes for each arrow keep movement alive through release");
+        for (uint32_t tap = 0; tap < 4u; ++tap) {
+            game_press_direction(&game, directions[index]);
+            game_release_direction(&game, directions[index]);
+            for (uint32_t step = 0; step < 16u; ++step) game_update(&game);
+        }
+        ok &= expect(game.pacman.direction == directions[index] &&
+                     game.pacman.requestedDirection == Direction::None,
+                     "repeated released taps in each direction do not leave Pac-Man stationary");
+    }
+
+    const uint32_t frameIntervals[] = {1u, 5u, 10u, 16u, 17u, 33u, 80u, 500u, 5000u};
+    for (uint32_t intervalIndex = 0; intervalIndex <
+         sizeof(frameIntervals) / sizeof(frameIntervals[0]); ++intervalIndex) {
+        const uint32_t frameInterval = frameIntervals[intervalIndex];
+        prepare_open_input_arena(&game, Direction::Right);
+        const int startX = game.pacman.x;
+        const int startY = game.pacman.y;
+        game_press_direction(&game, Direction::Up);
+        game_release_direction(&game, Direction::Up);
+        PacManFixedStepClock clock{};
+        pacman_fixed_step_clock_initialize(&clock, 0u);
+        uint64_t now = 0u;
+        bool movedAfterTap = false;
+        for (uint32_t frame = 0; frame < 5001u && !movedAfterTap; ++frame) {
+            now += frameInterval;
+            pacman_fixed_step_clock_sample(&clock, now);
+            uint32_t updates = 0u;
+            while (pacman_fixed_step_clock_has_step(clock) && updates < 8u) {
+                game_update(&game);
+                pacman_fixed_step_clock_consume_step(&clock);
+                ++updates;
+                if (game.pacman.direction == Direction::Up &&
+                    (game.pacman.x != startX || game.pacman.y != startY)) {
+                    movedAfterTap = true;
+                    break;
+                }
+            }
+            pacman_fixed_step_clock_finish_frame(&clock, updates, 8u);
+        }
+        ok &= expect(movedAfterTap,
+                     "a sub-tick arrow tap survives supported variable frame intervals");
+    }
+
+    prepare_open_input_arena(&game, Direction::None, 168, 168, 0, 1);
+    game.lives = 2u;
+    game.playState = PlayState::Dying;
+    game.deathStepsRemaining = 1u;
+    game_update(&game);
+    ok &= expect(game.playState == PlayState::ReadyAfterDeath && game.actorReset,
+                 "the ordinary death step resets Pac-Man before the Ready interval");
+    const int respawnX = game.pacman.x;
+    const int respawnY = game.pacman.y;
+    game_press_direction(&game, Direction::Right);
+    for (uint32_t step = 0; step < kPacManReadyAfterDeathSteps; ++step) game_update(&game);
+    ok &= expect(game.playState == PlayState::Playing &&
+                 game.pacman.requestedDirection == Direction::Right,
+                 "an immediate post-respawn key press survives the Ready interval");
+    game_update(&game);
+    ok &= expect(game.pacman.x > respawnX || game.pacman.y != respawnY,
+                 "Pac-Man moves on the first gameplay tick after respawn");
+    return ok;
+}
+
+#if PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+bool test_input_diagnostic_overlay_stays_in_status_strip() {
+    bool ok = true;
+    static uint32_t framePixels[kPacManWidth * kPacManFrameHeight];
+    for (uint32_t index = 0; index < kPacManWidth * kPacManFrameHeight; ++index) {
+        framePixels[index] = 0u;
+    }
+    GameState game{};
+    game_initialize(&game);
+    PacManInputDiagnosticOverlay overlay{};
+    overlay.receivedArrowEvents = 17u;
+    overlay.lastKeyDirection = Direction::Left;
+    overlay.lastKeyDown = false;
+    overlay.frameHeartbeat = 23u;
+    overlay.simulationHeartbeat = 29u;
+    overlay.game = &game;
+    render_input_diagnostic_overlay(framePixels, &overlay);
+
+    uint32_t statusPixels = 0u;
+    uint32_t mazePixels = 0u;
+    for (int y = 0; y < kPacManFrameHeight; ++y) {
+        for (int x = 0; x < kPacManWidth; ++x) {
+            const uint32_t value = framePixels[y * kPacManWidth + x];
+            if (value != 0x0000FFFFu) continue;
+            if (y < 32) ++statusPixels;
+            else ++mazePixels;
+        }
+    }
+    ok &= expect(statusPixels > 0u,
+                 "enabled input diagnostic draws visible status-strip telemetry");
+    ok &= expect(mazePixels == 0u,
+                 "input diagnostic leaves the maze pixels untouched");
+    return ok;
+}
+#endif
 
 bool test_completion_reset_and_overflow() {
     bool ok = true;
@@ -3134,6 +3372,10 @@ int main() {
     ok &= test_rapid_direction_changes_and_repeated_turns();
     ok &= test_buffered_turn_and_tunnel_counts();
     ok &= test_released_direction_buffer_lifecycle();
+    ok &= test_arrow_input_stall_reproduction_matrix();
+#if PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+    ok &= test_input_diagnostic_overlay_stays_in_status_strip();
+#endif
     ok &= test_completion_reset_and_overflow();
     ok &= test_red_ghost_movement();
     ok &= test_red_direction_selection();

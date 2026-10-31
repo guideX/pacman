@@ -15,6 +15,9 @@
 #ifndef PACMAN_ENABLE_PERFORMANCE_OVERLAY
 #define PACMAN_ENABLE_PERFORMANCE_OVERLAY 0
 #endif
+#ifndef PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+#define PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY 0
+#endif
 
 #ifndef PACMAN_HOSTED_DANGER_TEST
 #define PACMAN_HOSTED_DANGER_TEST 0
@@ -66,6 +69,12 @@ static uint32_t g_spritePixels[256 * 352];
 static uint32_t g_backgroundPixels[kPacManWidth * kPacManFrameHeight];
 static uint32_t g_framePixels[kPacManWidth * kPacManFrameHeight];
 static uint64_t g_frameSequence = 0;
+
+#if PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+static uint32_t g_inputDiagnosticArrowEvents = 0;
+static Direction g_inputDiagnosticLastDirection = Direction::None;
+static bool g_inputDiagnosticLastKeyDown = false;
+#endif
 
 #if PACMAN_ENABLE_DIAGNOSTICS
 static uint32_t g_pacbmTickMarkers = 0;
@@ -508,6 +517,9 @@ static void log_timing_sample(gx_app_context* ctx, const GameState& game,
 
 static const uint32_t kMaxCatchUpSteps = 8u;
 static const uint64_t kVisualIntervalMs = 16u;
+#if PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+static const uint64_t kInputDiagnosticRefreshMs = 250u;
+#endif
 static const int kPacManRestartKeyEnter = 13;
 static const int kPacManRestartKeySpace = 32;
 
@@ -719,6 +731,16 @@ static bool render_and_present(gx_app_context* ctx, gx_handle window, const PacI
     overlay.requestedDirection = game.pacman.requestedDirection;
     render_performance_overlay(g_framePixels, &overlay);
 #endif
+#if PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+    PacManInputDiagnosticOverlay inputOverlay{};
+    inputOverlay.receivedArrowEvents = g_inputDiagnosticArrowEvents;
+    inputOverlay.lastKeyDirection = g_inputDiagnosticLastDirection;
+    inputOverlay.lastKeyDown = g_inputDiagnosticLastKeyDown;
+    inputOverlay.frameHeartbeat = static_cast<uint32_t>(frameSequence);
+    inputOverlay.simulationHeartbeat = static_cast<uint32_t>(game.simulationSteps);
+    inputOverlay.game = &game;
+    render_input_diagnostic_overlay(g_framePixels, &inputOverlay);
+#endif
 #if PACMAN_ENABLE_DIAGNOSTICS
     if (frameSequence == 1u) pacbm_marker(ctx, "PACBM 08 FIRST_FRAME_COMPOSED");
     if (frameSequence == 1u) pacbm_marker(ctx, "PACBM 09 FIRST_FRAME_CALL_BEGIN");
@@ -753,7 +775,7 @@ static bool render_and_present(gx_app_context* ctx, gx_handle window, const PacI
 }
 
 static void log_direction_request(gx_app_context* ctx, Direction direction) {
-#if PACMAN_ENABLE_DIAGNOSTICS
+#if PACMAN_ENABLE_DIAGNOSTICS && !PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
     if (!ctx || !ctx->host || !ctx->host->log) return;
     char message[64];
     const char* name = game_direction_name(direction);
@@ -775,9 +797,10 @@ static void log_direction_request(gx_app_context* ctx, Direction direction) {
 #if PACMAN_ENABLE_DIAGNOSTICS
 static void log_diagnostic_key_event(gx_app_context* ctx, Direction direction,
                                      bool pressed, uint64_t nowMs) {
-    if (!ctx || !ctx->host || !ctx->host->log) return;
     if (pressed) ++g_directionKeyDownEvents;
     else ++g_directionKeyUpEvents;
+#if !PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+    if (!ctx || !ctx->host || !ctx->host->log) return;
     char message[160];
     uint32_t index = 0;
     append_timing_text(message, &index, sizeof(message), "PacMan key event seq=");
@@ -791,6 +814,11 @@ static void log_diagnostic_key_event(gx_app_context* ctx, Direction direction,
     append_timing_number(message, &index, sizeof(message), nowMs);
     message[index] = '\0';
     ctx->host->log(ctx, message);
+#else
+    (void)ctx;
+    (void)direction;
+    (void)nowMs;
+#endif
 }
 #endif
 
@@ -1869,6 +1897,17 @@ extern "C" gx_result GX_CALL gx_main(gx_app_context* ctx) {
                         }
                         const Direction direction = game_direction_for_key(queuedEvent.param1);
                         if (direction != Direction::None) {
+#if PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+                            if (queuedEvent.param2 == GX_KEY_ACTION_DOWN ||
+                                queuedEvent.param2 == GX_KEY_ACTION_UP) {
+                                if (g_inputDiagnosticArrowEvents != 0xFFFFFFFFu) {
+                                    ++g_inputDiagnosticArrowEvents;
+                                }
+                                g_inputDiagnosticLastDirection = direction;
+                                g_inputDiagnosticLastKeyDown =
+                                    queuedEvent.param2 == GX_KEY_ACTION_DOWN;
+                            }
+#endif
                             if (queuedEvent.param2 == GX_KEY_ACTION_DOWN) {
 #if PACMAN_ENABLE_DIAGNOSTICS
                                 g_pendingTurnTickMs = pacbm_get_ticks_ms(ctx);
@@ -2095,11 +2134,15 @@ extern "C" gx_result GX_CALL gx_main(gx_app_context* ctx) {
                     }
                     g_pendingTurnRequest = false;
                 }
+#if !PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
                 ctx->host->log(ctx, "PacMan buffered turn accepted");
+#endif
             }
             if (game.becameBlocked) {
                 ++g_blockedDirectionEvents;
+#if !PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
                 ctx->host->log(ctx, "PacMan direction blocked by maze wall");
+#endif
             }
             if (game.tunnelWrapped) ctx->host->log(ctx, "PacMan tunnel wrap");
             if (game.redTunnelWrapped) ctx->host->log(ctx, "PacMan Red ghost tunnel wrap");
@@ -2130,7 +2173,14 @@ extern "C" gx_result GX_CALL gx_main(gx_app_context* ctx) {
         }
 #endif
 
-        if (game.visualDirty && currentTicks - lastPresentedTicks >= kVisualIntervalMs) {
+#if PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+        const bool inputDiagnosticRefreshDue =
+            currentTicks - lastPresentedTicks >= kInputDiagnosticRefreshMs;
+#else
+        const bool inputDiagnosticRefreshDue = false;
+#endif
+        if ((game.visualDirty || inputDiagnosticRefreshDue) &&
+            currentTicks - lastPresentedTicks >= kVisualIntervalMs) {
             if (!render_and_present(ctx, window, sprites, game)) {
                 ctx->host->log(ctx, "PacMan frame presentation failed");
                 running = false;

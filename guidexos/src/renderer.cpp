@@ -13,6 +13,9 @@
 #ifndef PACMAN_ENABLE_PERFORMANCE_OVERLAY
 #define PACMAN_ENABLE_PERFORMANCE_OVERLAY 0
 #endif
+#ifndef PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+#define PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY 0
+#endif
 
 namespace {
 
@@ -462,6 +465,107 @@ void render_performance_overlay(uint32_t* framePixels, const PacManPerformanceOv
     case Direction::None: break;
     }
     draw_text(framePixels, 34, 24, direction, color, 1);
+#else
+    (void)framePixels;
+    (void)overlay;
+#endif
+}
+
+void render_input_diagnostic_overlay(uint32_t* framePixels,
+                                     const PacManInputDiagnosticOverlay* overlay) {
+#if PACMAN_ENABLE_INPUT_DIAGNOSTIC_OVERLAY
+    if (!valid_frame(framePixels, static_cast<uint32_t>(kPacManWidth * kPacManFrameHeight)) ||
+        !overlay || !overlay->game) return;
+
+    const GameState& game = *overlay->game;
+    const uint32_t color = 0x0000FFFFu;
+    const char* lastAction = overlay->lastKeyDown ? "DOWN" : "UP";
+    const char* lastDirection = "NONE";
+    const char* requestedDirection = "NONE";
+    const char* currentDirection = "NONE";
+    const char* playState = "PLAY";
+    const char* reason = "MOVE";
+    switch (overlay->lastKeyDirection) {
+    case Direction::Up: lastDirection = "UP"; break;
+    case Direction::Down: lastDirection = "DOWN"; break;
+    case Direction::Left: lastDirection = "LEFT"; break;
+    case Direction::Right: lastDirection = "RIGHT"; break;
+    case Direction::None: break;
+    }
+    switch (game.pacman.requestedDirection) {
+    case Direction::Up: requestedDirection = "UP"; break;
+    case Direction::Down: requestedDirection = "DOWN"; break;
+    case Direction::Left: requestedDirection = "LEFT"; break;
+    case Direction::Right: requestedDirection = "RIGHT"; break;
+    case Direction::None: break;
+    }
+    switch (game.pacman.direction) {
+    case Direction::Up: currentDirection = "UP"; break;
+    case Direction::Down: currentDirection = "DOWN"; break;
+    case Direction::Left: currentDirection = "LEFT"; break;
+    case Direction::Right: currentDirection = "RIGHT"; break;
+    case Direction::None: break;
+    }
+    switch (game.playState) {
+    case PlayState::InitialReady: playState = "READY"; break;
+    case PlayState::Playing: playState = "PLAY"; break;
+    case PlayState::Dying: playState = "DYING"; break;
+    case PlayState::ReadyAfterDeath: playState = "RESPAWN"; break;
+    case PlayState::LevelComplete: playState = "LEVEL"; break;
+    case PlayState::GameOver: playState = "OVER"; break;
+    }
+
+    if (!game.focused) {
+        reason = "FOCUS";
+    } else if (game.playState != PlayState::Playing) {
+        reason = "STATE";
+    } else if (game.turnAccepted) {
+        reason = "TURN";
+    } else if (game.becameBlocked) {
+        reason = "WALL";
+    } else if (game.pacman.turnRequestPending &&
+               game.pacman.requestedDirection != Direction::None) {
+        reason = game.pacman.offset == 0 &&
+                 !can_move(game, game.pacman.x, game.pacman.y,
+                           game.pacman.requestedDirection) ? "REQWALL" : "PENDING";
+    } else if (game.pacman.direction == Direction::None) {
+        reason = "STOP";
+    }
+
+    // The overlay uses only the existing 32-pixel status strip above the
+    // maze. It adds no per-frame logging and deliberately reports drops as
+    // unavailable because the Native ELF ABI exposes no queue-drop counter.
+    draw_text(framePixels, 4, 9, "EV", color, 1);
+    draw_number(framePixels, 16, 9, overlay->receivedArrowEvents, color, 1);
+    draw_text(framePixels, 82, 9, "LAST", color, 1);
+    draw_text(framePixels, 106, 9, lastDirection, color, 1);
+    draw_text(framePixels, 136, 9, lastAction, color, 1);
+    draw_text(framePixels, 172, 9, "REQ", color, 1);
+    draw_text(framePixels, 196, 9, requestedDirection, color, 1);
+    draw_text(framePixels, 232, 9, "CUR", color, 1);
+    draw_text(framePixels, 256, 9, currentDirection, color, 1);
+
+    const int tileColumn = game.pacman.x >= 0 ? game.pacman.x / kPacManTileSize : 0;
+    const int tileRow = game.pacman.y >= 0 ? game.pacman.y / kPacManTileSize : 0;
+    const int subTileX = game.pacman.x >= 0 ? game.pacman.x % kPacManTileSize : 0;
+    const int subTileY = game.pacman.y >= 0 ? game.pacman.y % kPacManTileSize : 0;
+    draw_text(framePixels, 4, 17, "TILE", color, 1);
+    draw_number(framePixels, 28, 17, static_cast<uint32_t>(tileColumn), color, 1);
+    draw_number(framePixels, 46, 17, static_cast<uint32_t>(tileRow), color, 1);
+    draw_text(framePixels, 64, 17, "SUB", color, 1);
+    draw_number(framePixels, 88, 17, static_cast<uint32_t>(subTileX), color, 1);
+    draw_number(framePixels, 106, 17, static_cast<uint32_t>(subTileY), color, 1);
+    draw_text(framePixels, 130, 17, "STATE", color, 1);
+    draw_text(framePixels, 160, 17, playState, color, 1);
+    draw_text(framePixels, 220, 17, "WHY", color, 1);
+    draw_text(framePixels, 244, 17, reason, color, 1);
+
+    draw_text(framePixels, 4, 25, "FRAME", color, 1);
+    draw_number(framePixels, 40, 25, overlay->frameHeartbeat, color, 1);
+    draw_text(framePixels, 100, 25, "SIM", color, 1);
+    draw_number(framePixels, 124, 25, overlay->simulationHeartbeat, color, 1);
+    draw_text(framePixels, 190, 25, "DROP", color, 1);
+    draw_text(framePixels, 220, 25, "NA", color, 1);
 #else
     (void)framePixels;
     (void)overlay;
