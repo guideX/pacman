@@ -192,3 +192,9 @@ Work only in **D:\dev\guideXOSServer**, starting from the observed clean **main*
 ## Final status
 
 **PACMAN_RECOVERY1_PARTIAL** — the source is recoverable, builds, and passes its available hosted regression suites. Development may resume, with the current Server launch path and physical input behavior treated as unqualified until the bounded follow-up evidence is produced.
+
+## PACMAN_RECOVERY2R1 follow-up — 2026-12-01
+
+The Server launch path was rechecked using a fresh candidate from verified Server `main` commit `0d07384131e7f032b161ac707a8aab6518c421cd` in a detached integration worktree. In the QAC-managed production guest run, the root FAT32 mount was present, the full PacMan manifest was discovered, and `/Apps/PacMan/bin/amd64/pacman.elf` loaded successfully as ELF64/amd64. The historical `No mount point for path` failure for that executable occurred zero times, so it did not reproduce on this candidate. QAC rendering passed; physical keyboard and performance qualification remain outstanding.
+
+The diagnostic media also booted, but the current Server runtime registered only production PacMan, so diagnostic-app launch remains unqualified. See [PACMAN_RECOVERY2.md](PACMAN_RECOVERY2.md) and the external QAC guest evidence at `D:\dev\pacman-artifacts\PACMAN_RECOVERY2R1_20261201\media\PACMAN_RECOVERY2R1_QAC_GUEST_EVIDENCE.json`. This addendum records newer evidence without changing RECOVERY1's historical findings or status at the time it was written.

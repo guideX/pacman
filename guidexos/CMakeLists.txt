@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.16)
 
 project(guideXOSPacManNativeElf LANGUAGES CXX)
 
+include(CTest)
+
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -266,6 +268,14 @@ set_target_properties(pacman-audio-tests PROPERTIES CXX_STANDARD 11 CXX_STANDARD
 add_executable(pacman-endurance-tests tests/endurance_test.cpp src/game.cpp src/level.cpp src/level_rules.cpp)
 target_include_directories(pacman-endurance-tests PRIVATE "${GUIDEXOS_SDK_ROOT}/include" "${GUIDEXOS_APP_ROOT}/src")
 set_target_properties(pacman-endurance-tests PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)
+
+if(BUILD_TESTING)
+    add_test(NAME pacman-gameplay COMMAND pacman-game-tests)
+    add_test(NAME pacman-audio COMMAND pacman-audio-tests)
+    add_test(NAME pacman-endurance COMMAND pacman-endurance-tests)
+    set_tests_properties(pacman-gameplay pacman-audio pacman-endurance
+        PROPERTIES LABELS "hosted;pacman")
+endif()
 
 add_custom_command(TARGET ${GUIDEXOS_NATIVE_TARGET} POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${GUIDEXOS_STAGED_APP_DIR}/bin/${GUIDEXOS_APP_ARCH}"
