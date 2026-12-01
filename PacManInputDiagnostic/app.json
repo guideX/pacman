@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "com.guidexos.pacman.input-diagnostic",
+  "displayName": "Nexgen PacMan Input Diagnostic",
+  "version": "0.1.0-diagnostic",
+  "publisher": "Team Nexgen / guideXOS",
+  "description": "Opt-in physical arrow-input diagnostic build for distinguishing event delivery, buffered direction, movement decisions, focus, and simulation progress.",
+  "category": "Games",
+  "kind": "NativeElf",
+  "icon": "",
+  "minGuideXOSVersion": "0.1.0",
+  "supportedArchitectures": [
+    "amd64"
+  ],
+  "entries": [
+    {
+      "architecture": "amd64",
+      "path": "bin/amd64/pacman-input-diagnostic.elf",
+      "entryPoint": "gx_main",
+      "abi": "guidexos-c-abi-v1",
+      "runtime": "native-elf"
+    }
+  ],
+  "permissions": [
+    "log",
+    "window",
+    "draw",
+    "file.read",
+    "audio.output"
+  ],
+  "fileAssociations": [],
+  "defaultWindow": {
+    "width": 480,
+    "height": 640,
+    "resizable": false
+  }
+}
